@@ -1,0 +1,4 @@
+#!/bin/bash
+cmake --build build-debug -- -j"$(nproc)" &&
+ctest --test-dir build-debug --output-on-failure &&
+./build-debug/canopeek
