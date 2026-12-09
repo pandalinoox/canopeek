@@ -23,6 +23,14 @@ FetchContent_Declare(ftxui
 )
 FetchContent_MakeAvailable(ftxui)
 
+FetchContent_Declare(
+    tomlplusplus
+    GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
+    GIT_TAG        v3.5.1
+)
+
+FetchContent_MakeAvailable(tomlplusplus)
+
 file(GLOB CANOPEEK_LIBRARY_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/*.cpp)
 list(FILTER CANOPEEK_LIBRARY_SOURCES EXCLUDE REGEX "/main\\.cpp$")
 
