@@ -124,7 +124,7 @@ file_entry_t FileManager::make_entry(const fs::directory_entry &dir_entry) {
   fs::perms prms = dir_entry.status(erc).permissions();
   entry.mode = erc ? 0U : static_cast<unsigned int>(prms);
 
-  struct stat info{};
+  struct stat info;
   if (lstat(curr_path.c_str(), &info) == 0) {
     struct passwd *pwid = getpwuid(info.st_uid);
     struct group *grpid = getgrgid(info.st_gid);

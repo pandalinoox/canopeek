@@ -63,6 +63,9 @@ target_link_libraries(canopeek
         ftxui::screen
         ftxui::dom
         ftxui::component
+        tomlplusplus::tomlplusplus
+        PkgConfig::CRITERION
+
 )
 
 install(TARGETS canopeek RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
