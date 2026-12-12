@@ -6,7 +6,7 @@ project(canopeek
 )
 
 option(CANOPEEK_BUILD_TESTS "Build the Criterion test suite" ON)
-option(CANOPEEK_STATIC "Link the cpk binary statically (release builds)" OFF)
+option(CANOPEEK_STATIC "Link the C++ runtime statically (release builds)" OFF)
 
 include(FetchContent)
 include(GNUInstallDirs)
@@ -78,7 +78,7 @@ target_link_libraries(canopeek
 )
 
 if(CANOPEEK_STATIC)
-    target_link_options(canopeek PRIVATE -static)
+    target_link_options(canopeek PRIVATE -static-libstdc++ -static-libgcc)
 endif()
 
 install(TARGETS canopeek RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

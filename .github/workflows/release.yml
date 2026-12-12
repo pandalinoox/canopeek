@@ -37,7 +37,7 @@ jobs:
           cmake --build build-test -- -j"$(nproc)"
           ctest --test-dir build-test --output-on-failure
 
-      - name: Build static binary
+      - name: Build release binary
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
             -DCANOPEEK_BUILD_TESTS=OFF -DCANOPEEK_STATIC=ON
@@ -46,7 +46,6 @@ jobs:
 
       - name: Smoke test
         run: |
-          # cpk is a full-screen program: run it in a pseudo-terminal and press q.
           export XDG_CONFIG_HOME="$RUNNER_TEMP/config"
           (sleep 2; printf q) | TERM=xterm timeout 20 script -qec ./build/cpk /dev/null >/dev/null
           test -f "$XDG_CONFIG_HOME/canopeek/config.toml"

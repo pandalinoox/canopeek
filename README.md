@@ -44,7 +44,7 @@ Check it with `ctags --version`, which should say `Universal Ctags`. Without it 
 
 ### Prebuilt binary
 
-Each [release](https://github.com/pandalinoox/canopeek/releases) ships a statically linked `cpk` for x86-64 Linux, with a SHA-256 checksum.
+Each [release](https://github.com/pandalinoox/canopeek/releases) ships a `cpk` binary for x86-64 Linux (glibc 2.38 or newer), with a SHA-256 checksum.
 
 ```sh
 VERSION=v1.0.0
