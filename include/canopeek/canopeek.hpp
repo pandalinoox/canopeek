@@ -50,8 +50,7 @@ public:
    * @param[in] cfg File manager configuration values.
    * @param[in] thm Color theme applied during rendering.
    */
-  Canopeek(FileManager &fmg,
-           file_manager_config_t cfg = file_manager_config_t(),
+  Canopeek(FileManager &fmg, file_manager_config_t cfg,
            theme_t thm = theme_t::dracula());
 
   /**

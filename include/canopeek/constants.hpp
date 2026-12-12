@@ -2,8 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+
+using namespace std;
 
 namespace CanopeekConstants {
+/* App name */
+inline constexpr string app_name = "canopeek";
+
 /* General numbers & buffers */
 inline constexpr size_t k_buf_cap = 16U;
 inline constexpr size_t k_unit_div = 1024U;
@@ -88,6 +94,15 @@ constexpr uint32_t PURPLE = 0xBD93F9;
 constexpr uint32_t RED = 0xFF5555;
 constexpr uint32_t YELLOW = 0xF1FA8C;
 } // namespace DraculaColors
+
+namespace DefaultFileConfig {
+constexpr string EDITOR = "vim";
+constexpr string INCLUDE_PATH = "include/";
+constexpr string TESTS_PATH = "tests/";
+constexpr string SRC_PATH = "src/";
+constexpr string TESTS_PREFIX = "test_";
+constexpr string TESTS_SUFFIX;
+} // namespace DefaultFileConfig
 
 typedef struct HelpRow {
   const char *keys;
