@@ -1,491 +1,503 @@
 #include "canopeek/canopeek.hpp"
 #include "canopeek/constants.hpp"
 
-using namespace canopeek_detail;
+#include <algorithm>
+#include <cstdio>
+
+using namespace CanopeekConstants;
 
 namespace {
 
-string pad_right(string value, size_t width) {
-  if (value.size() < width) {
-    value.append(width - value.size(), ' ');
+string pad_rgt(string val, size_t wdt) {
+  if (val.size() < wdt) {
+    val.append(wdt - val.size(), ' ');
   }
-  return value;
+  return val;
 }
 
-template <size_t Count>
-Element render_help_column(const HelpRow (&help_rows)[Count],
-                           const theme_t &theme_value) {
-  Elements lines;
-  for (const HelpRow &help_row : help_rows) {
-    if (help_row.action == nullptr) {
-      lines.push_back(text(string(" ") + help_row.keys) | bold |
-                      color(theme_value.purple));
+template <size_t Cnt>
+Element r_h_c(const HelpRow (&h_r)[Cnt], const theme_t &thm) {
+  Elements lns;
+  for (const HelpRow &row : h_r) {
+    if (row.action == nullptr) {
+      lns.push_back(text(string(" ") + row.keys) | bold | color(thm.purple));
       continue;
     }
-    lines.push_back(hbox({
-        text(string(" ") + help_row.keys) | color(theme_value.pink) |
-            size(WIDTH, EQUAL, k_help_key_width),
-        text(help_row.action) | color(theme_value.foreground),
+    lns.push_back(hbox({
+        text(string(" ") + row.keys) | color(thm.pink) |
+            size(WIDTH, EQUAL, static_cast<int>(k_hlp_key)),
+        text(row.action) | color(thm.foreground),
     }));
   }
-  return vbox(lines) | size(WIDTH, EQUAL, k_help_column_width);
+  return vbox(lns) | size(WIDTH, EQUAL, static_cast<int>(k_hlp_col));
 }
 
-Element render_hint(const theme_t &theme_value, const string &key_name,
-                    const string &key_label) {
+Element r_hnt(const theme_t &thm, const string &key, const string &lbl) {
   return hbox({
-      text(" " + key_name + " ") | color(theme_value.pink) |
-          bgcolor(theme_value.curline),
-      text(" " + key_label + "  ") | color(theme_value.comment),
+      text(" " + key + " ") | color(thm.pink) | bgcolor(thm.curline),
+      text(" " + lbl + "  ") | color(thm.comment),
   });
 }
 
-string format_size(const file_entry_t &entry) {
-  if (entry.is_dir) {
+string fmt_siz(const file_entry_t &ent) {
+  if (ent.is_dir) {
     return "     -";
   }
-  static constexpr char units[] = {'B', 'K', 'M', 'G'};
-  double scaled_size = static_cast<double>(entry.size);
-  int unit_index = k_zero;
-  while (scaled_size >= k_bytes_per_unit && unit_index < k_three) {
-    scaled_size /= k_bytes_per_unit;
-    ++unit_index;
+  static constexpr char unt[] = {'B', 'K', 'M', 'G'};
+  double scl = static_cast<double>(ent.size);
+  size_t uid = k_zero;
+  while (scl >= static_cast<double>(k_unit_div) && uid < k_three) {
+    scl /= static_cast<double>(k_unit_div);
+    ++uid;
   }
-  char buffer[k_buffer_capacity];
-  if (unit_index == k_zero) {
-    snprintf(buffer, sizeof buffer, "%5llu%c",
-             static_cast<unsigned long long>(entry.size), units[k_zero]);
+  char buf[k_buf_cap];
+  if (uid == k_zero) {
+    std::snprintf(buf, sizeof buf, "%5llu%c",
+                  static_cast<unsigned long long>(ent.size), unt[k_zero]);
   } else {
-    snprintf(buffer, sizeof buffer, "%5.1f%c", scaled_size, units[unit_index]);
+    std::snprintf(buf, sizeof buf, "%5.1f%c", scl, unt[uid]);
   }
-  return buffer;
+  return buf;
 }
 
-Color file_name_color(const file_entry_t &entry, const theme_t &theme_value) {
-  if (entry.is_dir) {
-    return theme_value.cyan;
+Color f_clr(const file_entry_t &ent, const theme_t &thm) {
+  if (ent.is_dir) {
+    return thm.cyan;
   }
-  if ((entry.mode & k_executable_permission_mask) != k_zero) {
-    return theme_value.green;
+  if ((ent.mode & k_exe_msk) != k_zero) {
+    return thm.green;
   }
-  if (!entry.name.empty() && entry.name[k_zero] == '.') {
-    return theme_value.comment;
+  if (!ent.name.empty() && ent.name[k_zero] == '.') {
+    return thm.comment;
   }
-  return theme_value.foreground;
+  return thm.foreground;
 }
 
-Elements render_file_columns(const file_entry_t &entry, bool is_current,
-                             bool is_selected, const theme_t &theme_value) {
-  const bool is_parent = entry.name == "..";
-  const string entry_name =
-      entry.name + ((entry.is_dir && !is_parent) ? "/" : "");
+Elements r_f_c(const file_entry_t &ent, bool cur, bool sel,
+               const theme_t &thm) {
+  bool par = ent.name == "..";
+  string nam = ent.name + ((ent.is_dir && !par) ? "/" : "");
 
-  Elements columns{
-      text(string(is_current ? "▌" : " ") + (is_selected ? "● " : "  ")) |
-          color(is_selected ? theme_value.orange : theme_value.pink),
-      text(entry_name) | color(file_name_color(entry, theme_value)) | flex,
+  Elements cls{
+      text(string(cur ? "▌" : " ") + (sel ? "● " : "  ")) |
+          color(sel ? thm.orange : thm.pink),
+      text(nam) | color(f_clr(ent, thm)) | flex,
   };
 
-  if (!is_parent) {
-    columns.push_back(text(perm_string(entry.mode, entry.is_dir)) |
-                      color(theme_value.comment));
-    columns.push_back(text(" " + format_size(entry) + " ") |
-                      color(theme_value.yellow));
-    columns.push_back(text(entry.mtime.substr(k_five, k_five)) |
-                      color(theme_value.comment));
-    columns.push_back(text(" "));
+  if (!par) {
+    string sub = ent.mtime.size() >= k_five + k_five
+                     ? ent.mtime.substr(k_five, k_five)
+                     : ent.mtime;
+    cls.push_back(text(ChModHandler::perm_string(static_cast<int>(ent.mode),
+                                                 ent.is_dir)) |
+                  color(thm.comment));
+    cls.push_back(text(" " + fmt_siz(ent) + " ") | color(thm.yellow));
+    cls.push_back(text(sub) | color(thm.comment));
+    cls.push_back(text(" "));
   }
-  return columns;
+  return cls;
 }
 
-Element style_file_row(Element row_element, bool is_selected, bool is_current,
-                       bool is_clipboard_dim, const theme_t &theme_value) {
-  if (is_clipboard_dim) {
-    row_element = row_element | dim;
+Element sty_row(Element elm, bool sel, bool cur, bool dim, const theme_t &thm) {
+  if (dim) {
+    elm = elm | ftxui::dim;
   }
-  if (is_selected) {
-    row_element = row_element | bgcolor(theme_value.visual);
-  } else if (is_current) {
-    row_element = row_element | bgcolor(theme_value.curline);
+  if (sel) {
+    elm = elm | bgcolor(thm.visual);
+  } else if (cur) {
+    elm = elm | bgcolor(thm.curline);
   }
-  if (is_current) {
-    row_element = row_element | bold | focus;
+  if (cur) {
+    elm = elm | bold | focus;
   }
-  return row_element;
+  return elm;
 }
 
-Element render_file_row(const file_entry_t &entry, int index, int cursor,
-                        bool is_selected, bool is_clipboard_dim,
-                        const theme_t &theme_value) {
-  const bool is_current = index == cursor;
-  Element row_element =
-      hbox(render_file_columns(entry, is_current, is_selected, theme_value));
-  return style_file_row(row_element, is_selected, is_current, is_clipboard_dim,
-                        theme_value);
+Element r_f_r(const file_entry_t &ent, size_t idx, size_t cur, bool sel,
+              bool dim, const theme_t &thm) {
+  bool isc = idx == cur;
+  Element elm = hbox(r_f_c(ent, isc, sel, thm));
+  return sty_row(elm, sel, isc, dim, thm);
 }
 
+string fmt_rel_pth(const fs::path &pth, const fs::path &rot) {
+  std::error_code erc;
+  fs::path rel = fs::relative(pth, rot, erc);
+  if (erc || rel.empty() || rel == ".") {
+    return pth.lexically_normal().string();
+  }
+  string str = rel.generic_string();
+  if (str.rfind("..", k_zero) == k_zero) {
+    return pth.lexically_normal().string();
+  }
+  return "/" + str;
+}
+string k_str(sym_kind_t knd) {
+  switch (knd) {
+  case sym_kind_t::class_type:
+    return "class";
+  case sym_kind_t::struct_type:
+    return "struct";
+  case sym_kind_t::ns:
+    return "ns";
+  case sym_kind_t::method:
+    return "method";
+  case sym_kind_t::func:
+    return "func";
+  case sym_kind_t::field:
+    return "field";
+  case sym_kind_t::variable:
+    return "var";
+  case sym_kind_t::test:
+    return "test";
+  case sym_kind_t::enum_type:
+    return "enum";
+  case sym_kind_t::other:
+    return "sym";
+  }
+  return "sym";
+}
 } // namespace
 
-Element Canopeek::render_files() {
-  const auto &entries = _file_manager.entries();
-  Elements rows;
+Element Canopeek::r_fil() {
+  const auto &lst = _fmg.get_entries();
+  Elements rws;
 
-  for (int index = k_zero; static_cast<size_t>(index) < entries.size();
-       ++index) {
-    const file_entry_t &entry = entries[static_cast<size_t>(index)];
-    const bool is_selected = in_selection(index);
-    const bool is_parent = entry.name == "..";
-    const bool is_clipboard_dim =
-        _clipboard_move && !is_parent &&
-        std::find(_clipboard.begin(), _clipboard.end(),
-                  _file_manager.get_path(index)) != _clipboard.end();
-
-    rows.push_back(render_file_row(entry, index, _cursor, is_selected,
-                                   is_clipboard_dim, _theme));
+  for (size_t idx = k_zero; idx < lst.size(); ++idx) {
+    const file_entry_t &ent = lst[idx];
+    bool sel = i_sel(idx);
+    bool par = ent.name == "..";
+    bool dim =
+        _cut && !par &&
+        std::find(_clp.begin(), _clp.end(), ent._path.string()) != _clp.end();
+    rws.push_back(r_f_r(ent, idx, _cur, sel, dim, _thm));
   }
 
-  Element modal_body = vbox(rows) | vscroll_indicator | yframe | flex;
-  Element window_title = hbox({
-      text(" Files ") | bold | color(_theme.purple),
-      text(to_string(entries.size()) + " ") | color(_theme.comment),
+  Element bdy = vbox(rws) | vscroll_indicator | yframe | flex;
+  Element ttl = hbox({
+      text(" Files ") | bold | color(_thm.purple),
+      text(to_string(lst.size()) + " ") | color(_thm.comment),
   });
-  return pane(window_title, modal_body, _pane == Pane::Files) | flex;
+  return pne(ttl, bdy, _pne == Pane::Files) | flex;
 }
 
-Element Canopeek::render_meta(const file_entry_t &entry) {
-  auto key_value = [&](const string &field_name, const string &field_value,
-                       Color character) {
+Element Canopeek::r_met(const file_entry_t &ent) {
+  auto k_v = [&](const string &fld, const string &val, Color clr) {
     return hbox({
-        text(" " + pad_right(field_name, k_ten)) | color(_theme.comment),
-        text(field_value) | color(character),
+        text(" " + pad_rgt(fld, k_ten)) | color(_thm.comment),
+        text(val) | color(clr),
     });
   };
-  string source_path = _file_manager.get_path(_cursor);
-  Elements rows;
-  rows.push_back(key_value("name",
-                           entry.name == ".."
-                               ? ".. (parent)"
-                               : entry.name + (entry.is_dir ? "/" : ""),
-                           _theme.cyan));
-  rows.push_back(key_value("type", entry.is_dir ? "directory" : "file",
-                           _theme.foreground));
-  rows.push_back(key_value("path", source_path, _theme.foreground));
-  rows.push_back(text(""));
-  rows.push_back(
-      key_value("perms", perm_string(entry.mode, entry.is_dir), _theme.green));
-  rows.push_back(key_value("octal", mode_octal(entry.mode), _theme.green));
-  rows.push_back(
-      key_value("owner", entry.owner + ":" + entry.group, _theme.orange));
-  rows.push_back(text(""));
-  rows.push_back(key_value("items",
-                           entry.name == ".." ? "-" : to_string(entry.items),
-                           _theme.yellow));
-  rows.push_back(
-      key_value("size", entry.is_dir ? "-" : to_string(entry.size) + " bytes",
-                _theme.yellow));
-  rows.push_back(key_value("modified", entry.mtime, _theme.purple));
-  return vbox(rows) | flex;
+  string pth = ent._path.string();
+  Elements rws;
+  rws.push_back(
+      k_v("name",
+          ent.name == ".." ? ".. (parent)" : ent.name + (ent.is_dir ? "/" : ""),
+          _thm.cyan));
+  rws.push_back(
+      k_v("type", ent.is_dir ? "directory" : "file", _thm.foreground));
+  rws.push_back(k_v("path", pth, _thm.foreground));
+  rws.push_back(text(""));
+  rws.push_back(
+      k_v("perms",
+          ChModHandler::perm_string(static_cast<int>(ent.mode), ent.is_dir),
+          _thm.green));
+  rws.push_back(k_v("octal",
+                    ChModHandler::mode_octal(static_cast<int>(ent.mode)),
+                    _thm.green));
+  rws.push_back(k_v("owner", ent.owner + ":" + ent.group, _thm.orange));
+  rws.push_back(text(""));
+  rws.push_back(
+      k_v("items", ent.name == ".." ? "-" : to_string(ent.items), _thm.yellow));
+  rws.push_back(k_v("size", ent.is_dir ? "-" : to_string(ent.size) + " bytes",
+                    _thm.yellow));
+  rws.push_back(k_v("modified", ent.mtime, _thm.purple));
+  return vbox(rws) | flex;
 }
 
-Element Canopeek::render_symbols() {
-  auto symbols = _file_manager.get_symbols(_cursor);
-  if (symbols.empty()) {
-    return vbox({text(""), text("  no symbols") | color(_theme.comment)}) |
-           flex;
+Element Canopeek::r_sym() {
+  auto syms = _fmg.get_symbols(_cur);
+  if (syms.empty()) {
+    return vbox({text("No symbols available") | color(_thm.comment)}) | flex;
   }
 
-  Elements rows;
-  for (int index = k_zero; static_cast<size_t>(index) < symbols.size();
-       ++index) {
-    const symbol_t &symbol_entry = symbols[static_cast<size_t>(index)];
-    Element row_element = hbox({
-        text(" " + string(symbol_entry.depth * k_two, ' ')),
-        text(pad_right(symbol_entry.kind, k_seven)) |
-            color(kind_color(symbol_entry.kind)),
-        text(symbol_entry.name) | flex,
-        text(to_string(symbol_entry.line) + " ") | color(_theme.comment),
+  constexpr size_t k_min_gap = 1U;
+  constexpr size_t k_knd_pad = 8U;
+  Elements rws;
+  for (size_t idx = k_zero; idx < syms.size(); ++idx) {
+    const symbol_t &sym = syms[idx];
+    string k_lbl = k_str(sym.kind);
+    size_t wdt = std::max(k_knd_pad, k_lbl.size() + k_min_gap);
+    Element elm = hbox({
+        text(" " + string(sym.depth * k_two, ' ')),
+        text(pad_rgt(k_lbl, wdt)) | color(k_clr(sym.kind)),
+        text(sym.name) | flex,
+        text(to_string(sym.line) + " ") | color(_thm.comment),
     });
-    if (_pane == Pane::Symbols && index == _sym_cursor) {
-      row_element = row_element | bgcolor(_theme.curline) | bold | focus;
+    if (_pne == Pane::Symbols && idx == _sym) {
+      elm = elm | bgcolor(_thm.curline) | bold | focus;
     }
-    rows.push_back(row_element);
+    rws.push_back(elm);
   }
-  return vbox(rows) | vscroll_indicator | yframe | flex;
+  return vbox(rws) | vscroll_indicator | yframe | flex;
 }
 
-Element Canopeek::render_right() {
-  const auto &entries = _file_manager.entries();
-  if (entries.empty()) {
-    return pane(text(" EMPTY "), filler(), false) | flex;
+Element Canopeek::r_rgt() {
+  const auto &lst = _fmg.get_entries();
+  if (lst.empty() || _cur >= lst.size()) {
+    return pne(text(" EMPTY "), filler(), false) | flex;
   }
 
-  const file_entry_t &entry = entries[static_cast<size_t>(_cursor)];
-  if (entry.is_dir) {
-    Element window_title = hbox({
-        text(" Details ") | bold | color(_theme.purple),
-        text("  " + entry.name + (entry.name == ".." ? " " : "/ ")) |
-            color(_theme.cyan),
+  const file_entry_t &ent = lst[_cur];
+  if (ent.is_dir) {
+    Element ttl = hbox({
+        text(" Details ") | bold | color(_thm.purple),
+        text("  " + ent.name + (ent.name == ".." ? " " : "/ ")) |
+            color(_thm.cyan),
     });
-    return pane(window_title, render_meta(entry), false) | flex;
+    return pne(ttl, r_met(ent), false) | flex;
   }
-  Element window_title = hbox({
-      text(" Symbols ") | bold | color(_theme.purple),
-      text("  " + entry.name + " ") | color(_theme.cyan),
+  Element ttl = hbox({
+      text(" Symbols ") | bold | color(_thm.purple),
+      text("  " + ent.name + " ") | color(_thm.cyan),
   });
-  return pane(window_title, render_symbols(), _pane == Pane::Symbols) | flex;
+  return pne(ttl, r_sym(), _pne == Pane::Symbols) | flex;
 }
 
-Element Canopeek::render_related() {
-  related_t result = _file_manager.get_related_files(_cursor);
-  Elements related_items;
-  related_items.push_back(text(" RELATED") | bold | color(_theme.purple));
-  related_items.push_back(text("   "));
+Element Canopeek::r_rel() {
+  related_t rel = _fmg.get_related_files(_cur);
+  Elements itm;
+  itm.push_back(text(" RELATED") | bold | color(_thm.purple));
+  itm.push_back(text("   "));
 
-  if (result.files.empty()) {
-    related_items.push_back(text("-") | color(_theme.comment));
-    return hbox(related_items);
+  if (rel.files.empty()) {
+    itm.push_back(text("-") | color(_thm.comment));
+    return hbox(itm);
   }
-  for (const auto &related_file : result.files) {
-    if (!related_file.exists) {
-      continue;
-    }
-    if (related_file.current) {
-      related_items.push_back(text("[" + related_file.name + "]") | bold |
-                              color(_theme.green));
+
+  fs::path rot = _fmg.get_project_root();
+  string msn;
+
+  for (const auto &fil : rel.files) {
+    string nam = fmt_rel_pth(fil.path, rot);
+    if (fil.exists) {
+      Element eln = fil.current
+                        ? (text("[" + nam + "]") | bold | color(_thm.green))
+                        : (text(nam) | color(_thm.foreground));
+      itm.push_back(std::move(eln));
+      itm.push_back(text("   "));
     } else {
-      related_items.push_back(text(related_file.name) |
-                              color(_theme.foreground));
+      msn += (msn.empty() ? "" : " ") + nam;
     }
-    related_items.push_back(text("   "));
   }
-  if (result.missing.empty()) {
-    related_items.push_back(text("(missing: none)") | color(_theme.comment));
+
+  if (msn.empty()) {
+    itm.push_back(text("(missing: none)") | color(_thm.comment));
   } else {
-    string missing_names;
-    for (size_t index = k_zero; index < result.missing.size(); ++index) {
-      missing_names += (index > static_cast<size_t>(k_zero) ? " " : "") +
-                       result.missing[index];
-    }
-    related_items.push_back(text("(missing: " + missing_names + ")") |
-                            color(_theme.red));
+    itm.push_back(text("(missing: " + msn + ")") | color(_thm.red));
   }
-  return hbox(related_items);
+  return hbox(itm);
 }
 
-Element Canopeek::render_status() {
-  string mode_badge = "NORMAL";
-  Color badge_color = _theme.purple;
-  Elements key_hints;
-  auto key_name = [&](const string &field_name, const string &label_text) {
-    key_hints.push_back(render_hint(_theme, field_name, label_text));
+Element Canopeek::r_sts() {
+  string bdg = "NORMAL";
+  Color clr = _thm.purple;
+  Elements hnt;
+  auto add = [&](const string &fld, const string &lbl) {
+    hnt.push_back(r_hnt(_thm, fld, lbl));
   };
-  if (_mode == Mode::Visual) {
-    mode_badge = "VISUAL";
-    badge_color = _theme.orange;
-    key_name("?", "help");
-    key_name("j/k", "extend"), key_name("space", "keep"), key_name("y", "copy");
-    key_name("m", "cut"), key_name("d", "delete"), key_name("P", "perms"),
-        key_name("esc", "cancel");
-  } else if (_mode == Mode::Prompt) {
-    mode_badge = "PROMPT";
-    badge_color = _theme.green;
-  } else if (_mode == Mode::Perm) {
-    mode_badge = "PERM";
-    badge_color = _theme.pink;
-  } else if (_mode == Mode::Info) {
-    mode_badge = "INFO";
-    badge_color = _theme.cyan;
-  } else if (_pane == Pane::Symbols) {
-    key_name("?", "help"), key_name("j/k", "move"), key_name("enter", "edit"),
-        key_name("]/tab", "files");
+  if (_mod == Mode::Visual) {
+    bdg = "VISUAL";
+    clr = _thm.orange;
+    add("?", "help");
+    add("j/k", "extend"), add("space", "keep"), add("y", "copy");
+    add("m", "cut"), add("d", "delete"), add("P", "perms"),
+        add("esc", "cancel");
+  } else if (_mod == Mode::Prompt) {
+    bdg = "PROMPT";
+    clr = _thm.green;
+  } else if (_mod == Mode::Perm) {
+    bdg = "PERM";
+    clr = _thm.pink;
+  } else if (_mod == Mode::Info) {
+    bdg = "INFO";
+    clr = _thm.cyan;
+  } else if (_pne == Pane::Symbols) {
+    add("?", "help"), add("j/k", "move"), add("enter", "edit"),
+        add("]/tab", "files");
   } else {
-    key_name("?", "help"), key_name("]", "symbols");
-    key_name("space", "mark"), key_name("v", "visual"), key_name("y", "copy");
-    key_name("m", "cut"), key_name("p", "paste"), key_name("t", "related"),
-        key_name("P", "perms"), key_name("i", "info"), key_name("q", "quit");
+    add("?", "help"), add("]", "symbols");
+    add("space", "mark"), add("v", "visual"), add("y", "copy");
+    add("m", "cut"), add("p", "paste"), add("t", "related"), add("P", "perms"),
+        add("i", "info"), add("q", "quit");
   }
 
-  const auto &entries = _file_manager.entries();
-  int marked_count = k_zero;
-  for (int index = k_zero; static_cast<size_t>(index) < entries.size();
-       ++index) {
-    marked_count += static_cast<int>(in_selection(index));
+  const auto &lst = _fmg.get_entries();
+  size_t mrk = k_zero;
+  for (size_t idx = k_zero; idx < lst.size(); ++idx) {
+    mrk += i_sel(idx) ? k_one : k_zero;
   }
 
-  Elements status_bar{
-      text(" " + mode_badge + " ") | bold | color(_theme.ink) |
-          bgcolor(badge_color),
+  Elements bar{
+      text(" " + bdg + " ") | bold | color(_thm.ink) | bgcolor(clr),
   };
-  if (!entries.empty()) {
-    status_bar.push_back(text("  " + to_string(_cursor + k_one) + "/" +
-                              to_string(entries.size())) |
-                         color(_theme.comment));
+  if (!lst.empty()) {
+    bar.push_back(
+        text("  " + to_string(_cur + k_one) + "/" + to_string(lst.size())) |
+        color(_thm.comment));
   }
-  if (marked_count != k_zero) {
-    status_bar.push_back(text("  " + to_string(marked_count) + " selected") |
-                         color(_theme.orange));
+  if (mrk != k_zero) {
+    bar.push_back(text("  " + to_string(mrk) + " selected") |
+                  color(_thm.orange));
   }
-  status_bar.push_back(filler());
-  status_bar.push_back(text(_message + " ") |
-                       color(_message_is_error ? _theme.red : _theme.yellow));
-  return vbox({hbox(status_bar), hflow(key_hints)});
+  bar.push_back(filler());
+  bar.push_back(text(_msg + " ") | color(_err ? _thm.red : _thm.yellow));
+  return vbox({hbox(bar), hflow(hnt)});
 }
 
-Element Canopeek::render_clipboard() {
-  Elements related_items;
-  for (const string &source_path : _clipboard) {
-    related_items.push_back(
-        text(" " + source_path.substr(source_path.rfind('/') + k_one) + " "));
+Element Canopeek::r_clp() {
+  Elements itm;
+  for (const string &pth : _clp) {
+    fs::path fsp(pth);
+    itm.push_back(text(" " + fsp.filename().string() + " "));
   }
-  const string &first_entry = _clipboard.front();
-  related_items.push_back(filler());
-  related_items.push_back(
-      text("from " + first_entry.substr(k_zero, first_entry.rfind('/')) + " ") |
-      color(_theme.comment));
-  return window(text(_clipboard_move ? " Cut " : " Copied ") | bold |
-                    color(_theme.orange),
-                hbox(related_items) | color(_theme.foreground)) |
-         color(_theme.comment);
+  const string &fst = _clp.front();
+  fs::path prt(fst);
+  itm.push_back(filler());
+  itm.push_back(text("from " + prt.parent_path().string() + " ") |
+                color(_thm.comment));
+  return window(text(_cut ? " Cut " : " Copied ") | bold | color(_thm.orange),
+                hbox(itm) | color(_thm.foreground)) |
+         color(_thm.comment);
 }
 
-Element Canopeek::render_info_modal() {
+Element Canopeek::r_inf() {
+  const auto &lst = _fmg.get_entries();
   return vbox({
-      render_meta(_file_manager.entries()[static_cast<size_t>(_cursor)]),
+      r_met(lst[_cur]),
       separator(),
       hbox({
-          render_hint(_theme, "j/k", "browse"),
-          render_hint(_theme, "esc", "close"),
+          r_hnt(_thm, "j/k", "browse"),
+          r_hnt(_thm, "esc", "close"),
       }),
   });
 }
 
-Element Canopeek::render_permission_modal() {
-  const auto &first_entry =
-      _file_manager.entries()[static_cast<size_t>(_pending.front())];
-  Elements modal_body;
-  modal_body.push_back(
-      text(_pending.size() == k_one
-               ? first_entry.name
-               : to_string(_pending.size()) + " items (all get this mode)") |
-      color(_theme.cyan));
-  modal_body.push_back(text("         read   write  exec") |
-                       color(_theme.comment));
-  const char *permission_groups[] = {"owner", "group", "others"};
-  for (int row_index = k_zero; row_index < k_three; ++row_index) {
-    Elements row_element{
-        text(pad_right(permission_groups[row_index], k_eight)) |
-            color(_theme.orange),
+Element Canopeek::r_p_m() {
+  const auto &lst = _fmg.get_entries();
+  const file_entry_t &fst = lst[_pnd.front()];
+  Elements bdy;
+  bdy.push_back(text(_pnd.size() == k_one ? fst.name
+                                          : to_string(_pnd.size()) +
+                                                " items (all get this mode)") |
+                color(_thm.cyan));
+  bdy.push_back(text("         read   write  exec") | color(_thm.comment));
+  const char *grp[] = {"owner", "group", "others"};
+  for (size_t r_i = k_zero; r_i <= k_max_row; ++r_i) {
+    Elements row{
+        text(pad_rgt(grp[r_i], k_eight)) | color(_thm.orange),
     };
-    for (int column_index = k_zero; column_index < k_three; ++column_index) {
-      const bool is_enabled =
-          (_perm_bits &
-           (k_one << (k_eight - ((row_index * k_three) + column_index)))) !=
-          k_zero;
-      Element permission_cell =
-          text(is_enabled ? "  ●  " : "  ○  ") |
-          color(is_enabled ? _theme.green : _theme.comment);
-      if (row_index == _perm_row && column_index == _perm_col) {
-        permission_cell = permission_cell | bgcolor(_theme.curline) | bold;
+    for (size_t c_i = k_zero; c_i <= k_max_col; ++c_i) {
+      size_t sft = k_max_bit - ((r_i * k_three) + c_i);
+      bool ena = (_bit & (k_one << sft)) != k_zero;
+      Element cel = text(ena ? "  ●  " : "  ○  ") |
+                    color(ena ? _thm.green : _thm.comment);
+      if (r_i == _row && c_i == _col) {
+        cel = cel | bgcolor(_thm.curline) | bold;
       }
-      row_element.push_back(permission_cell);
-      row_element.push_back(text("  "));
+      row.push_back(cel);
+      row.push_back(text("  "));
     }
-    modal_body.push_back(hbox(row_element));
+    bdy.push_back(hbox(row));
   }
-  modal_body.push_back(text(mode_octal(_perm_bits) + "  " +
-                            perm_string(_perm_bits, first_entry.is_dir)) |
-                       bold | color(_theme.yellow));
-  modal_body.push_back(separator());
-  modal_body.push_back(hbox({
-      render_hint(_theme, "hjkl", "move"),
-      render_hint(_theme, "space", "toggle"),
-      render_hint(_theme, "0-7", "octal"),
+  bdy.push_back(
+      text(ChModHandler::mode_octal(static_cast<int>(_bit)) + "  " +
+           ChModHandler::perm_string(static_cast<int>(_bit), fst.is_dir)) |
+      bold | color(_thm.yellow));
+  bdy.push_back(separator());
+  bdy.push_back(hbox({
+      r_hnt(_thm, "hjkl", "move"),
+      r_hnt(_thm, "space", "toggle"),
+      r_hnt(_thm, "0-7", "octal"),
   }));
-  modal_body.push_back(hbox({
-      render_hint(_theme, ":", "symbolic"),
-      render_hint(_theme, "enter", "apply"),
-      render_hint(_theme, "esc", "cancel"),
+  bdy.push_back(hbox({
+      r_hnt(_thm, ":", "symbolic"),
+      r_hnt(_thm, "enter", "apply"),
+      r_hnt(_thm, "esc", "cancel"),
   }));
-  return vbox(modal_body);
+  return vbox(bdy);
 }
 
-Element Canopeek::render_prompt_modal() {
-  string window_title = "Confirm";
-  if (_prompt_kind == Prompt::Create) {
-    window_title = "New";
-  } else if (_prompt_kind == Prompt::Rename) {
-    window_title = "Rename";
-  } else if (_prompt_kind == Prompt::Chmod) {
-    window_title = "Permissions";
+Element Canopeek::r_prm() {
+  string ttl = "Confirm";
+  if (_knd == Prompt::Create) {
+    ttl = "New";
+  } else if (_knd == Prompt::Rename) {
+    ttl = "Rename";
+  } else if (_knd == Prompt::Chmod) {
+    ttl = "Permissions";
   }
-  Elements modal_body;
-  modal_body.push_back(text(prompt_label()) | color(_theme.foreground));
-  if (_prompt_kind != Prompt::Delete) {
-    modal_body.push_back(
-        hbox({text("❯ ") | color(_theme.pink), text(_prompt_buf), text("█")}));
+  Elements bdy;
+  bdy.push_back(text(p_lbl()) | color(_thm.foreground));
+  if (_knd != Prompt::Delete) {
+    bdy.push_back(hbox({text("❯ ") | color(_thm.pink), text(_buf), text("█")}));
   }
-  modal_body.push_back(separator());
-  modal_body.push_back(hbox({
-      render_hint(_theme, _prompt_kind == Prompt::Delete ? "y" : "enter",
-                  "confirm"),
-      render_hint(_theme, "esc", "cancel"),
+  bdy.push_back(separator());
+  bdy.push_back(hbox({
+      r_hnt(_thm, _knd == Prompt::Delete ? "y" : "enter", "confirm"),
+      r_hnt(_thm, "esc", "cancel"),
   }));
-  return window(text(" " + window_title + " ") | bold | color(_theme.pink),
-                vbox(modal_body) | color(_theme.foreground)) |
-         color(_theme.purple) |
-         size(WIDTH, GREATER_THAN, k_minimum_modal_width) |
-         bgcolor(_theme.background) | clear_under | center;
+  return window(text(" " + ttl + " ") | bold | color(_thm.pink),
+                vbox(bdy) | color(_thm.foreground)) |
+         color(_thm.purple) | size(WIDTH, GREATER_THAN, k_min_wdt) |
+         bgcolor(_thm.background) | clear_under | center;
 }
 
-Element Canopeek::render_help_modal() {
-  Element columns = hbox({
-      render_help_column(kNavigationHelp, _theme),
+Element Canopeek::r_hlp() {
+  Element cls = hbox({
+      r_h_c(kNavigationHelp, _thm),
       separator(),
-      render_help_column(kFileHelp, _theme),
+      r_h_c(kFileHelp, _thm),
   });
-  return window(text(" Help (? or esc closes) ") | bold | color(_theme.pink),
-                std::move(columns)) |
-         color(_theme.purple) | bgcolor(_theme.background) | clear_under |
-         center;
+  return window(text(" Help (? or esc closes) ") | bold | color(_thm.pink),
+                std::move(cls)) |
+         color(_thm.purple) | bgcolor(_thm.background) | clear_under | center;
 }
 
-Element Canopeek::render_modal() {
-  if (_mode == Mode::Info) {
-    return window(text(" File info ") | bold | color(_theme.pink),
-                  render_info_modal() | color(_theme.foreground)) |
-           color(_theme.purple) |
-           ftxui::size(WIDTH, GREATER_THAN, k_minimum_modal_width) |
-           bgcolor(_theme.background) | clear_under | center;
+Element Canopeek::r_mdl() {
+  if (_mod == Mode::Info) {
+    return window(text(" File info ") | bold | color(_thm.pink),
+                  r_inf() | color(_thm.foreground)) |
+           color(_thm.purple) | ftxui::size(WIDTH, GREATER_THAN, k_min_wdt) |
+           bgcolor(_thm.background) | clear_under | center;
   }
-  if (_mode == Mode::Perm) {
-    return window(text(" Permissions ") | bold | color(_theme.pink),
-                  render_permission_modal() | color(_theme.foreground)) |
-           color(_theme.purple) |
-           ftxui::size(WIDTH, GREATER_THAN, k_minimum_modal_width) |
-           bgcolor(_theme.background) | clear_under | center;
+  if (_mod == Mode::Perm) {
+    return window(text(" Permissions ") | bold | color(_thm.pink),
+                  r_p_m() | color(_thm.foreground)) |
+           color(_thm.purple) | ftxui::size(WIDTH, GREATER_THAN, k_min_wdt) |
+           bgcolor(_thm.background) | clear_under | center;
   }
-  return render_prompt_modal();
+  return r_prm();
 }
 
-Element Canopeek::render() {
-  clamp_cursor();
-  Element header = hbox({
-      text(" canopeek ") | bold | color(_theme.ink) | bgcolor(_theme.purple),
-      text("  " + _file_manager.get_current_directory()) | color(_theme.cyan),
+Element Canopeek::r_all() {
+  c_cur();
+  Element hdr = hbox({
+      text(" canopeek ") | bold | color(_thm.ink) | bgcolor(_thm.purple),
+      text("  " + _fmg.current_directory().string()) | color(_thm.cyan),
   });
-  Element base = vbox({
-      header,
-      hbox({render_files(), render_right()}) | flex,
-      render_related(),
-      _clipboard.empty() ? emptyElement() : render_clipboard(),
-      render_status(),
+  Element bas = vbox({
+      hdr,
+      hbox({r_fil(), r_rgt()}) | flex,
+      r_rel(),
+      _clp.empty() ? emptyElement() : r_clp(),
+      r_sts(),
   });
-  if (_mode == Mode::Prompt || _mode == Mode::Perm || _mode == Mode::Info) {
-    base = dbox({base, render_modal()});
+  if (_mod == Mode::Prompt || _mod == Mode::Perm || _mod == Mode::Info) {
+    bas = dbox({bas, r_mdl()});
   }
-  if (_show_help) {
-    base = dbox({base, render_help_modal()});
+  if (_hlp) {
+    bas = dbox({bas, r_hlp()});
   }
-
-  return base | color(_theme.foreground) | bgcolor(_theme.background);
+  return bas | color(_thm.foreground) | bgcolor(_thm.background);
 }

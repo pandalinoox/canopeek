@@ -2,6 +2,7 @@
 
 #include "canopeek/file_manager.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <ftxui/component/screen_interactive.hpp>
 #include <ftxui/dom/elements.hpp>
@@ -15,62 +16,46 @@ using namespace std;
 using namespace ftxui;
 
 /**
- * @brief Color palette used by every Canopeek widget.
- *
- * Holds the base UI colors (background, current line, visual selection,
- * foreground, comment) and the accent colors used for focus, symbol kinds and
- * status messages.
+ * @brief Color palette used to render Canopeek panes, highlights, and status
+ * text.
  */
 struct theme_t {
   Color background, curline, visual, foreground, comment, ink;
   Color cyan, green, orange, pink, purple, red, yellow;
 
   /**
-   * @brief Builds the Dracula palette.
+   * @brief Constructs a Dracula-inspired color theme.
    *
-   * @p ink is always the solid Dracula background color, so it can be used as
-   * text color on top of colored fills. @p background follows the
-   * @p transparent flag.
-   *
-   * @param[in] transparent If true, @p background is the terminal's default
-   *            color so the terminal's own background shows through. If
-   *            false, it is the solid Dracula background.
-   * @return The fully populated theme.
+   * @param[in] trn When true, uses terminal default background instead of an
+   *            opaque fill.
+   * @return Initialized theme instance.
    */
-  static theme_t dracula(bool transparent = true);
+  static theme_t dracula(bool trn = true);
 };
 
 /**
- * @brief Full-screen terminal file manager with a symbol browser.
+ * @brief Interactive terminal UI layered over FileManager.
  *
- * Shows a two-pane interface: a file listing for the current directory
- * (Files pane) and the symbols of the file under the cursor (Symbols pane).
- * Supports vim-style navigation, marking and visual selection, copy / cut /
- * paste, create, rename, delete, permission editing, related-file (source,
- * header, test) cycling and creation, and opening a symbol in an external
- * editor. All filesystem work is delegated to the FileManager.
+ * Renders the file listing, detail or symbol view, related-file summary,
+ * clipboard bar, status line, and modal dialogs while delegating file
+ * operations, symbol extraction, related-file resolution/creation, and editor
+ * launch to FileManager.
  */
 class Canopeek {
 public:
   /**
-   * @brief Creates the application.
+   * @brief Constructs the UI controller with a mutable FileManager reference.
    *
-   * @param[in] fmg File manager that provides the entries and performs all
-   *            file operations. Stored by reference, so it must outlive this
-   *            object.
-   * @param[in] cfg Configuration, mainly the editor command used to open
-   *            files.
-   * @param[in] theme Color palette used for rendering.
+   * @param[in] fmg FileManager instance providing entries and file operations.
+   * @param[in] cfg File manager configuration values.
+   * @param[in] thm Color theme applied during rendering.
    */
   Canopeek(FileManager &fmg,
            file_manager_config_t cfg = file_manager_config_t(),
-           theme_t theme = theme_t::dracula());
+           theme_t thm = theme_t::dracula());
 
   /**
-   * @brief Runs the interactive UI.
-   *
-   * Takes over the terminal in full-screen mode and blocks until the user
-   * quits (q).
+   * @brief Starts the full-screen FTXUI event loop until quit.
    */
   void run();
 
@@ -79,502 +64,375 @@ private:
   enum class Mode : uint8_t { Normal, Visual, Prompt, Perm, Info };
   enum class Prompt : uint8_t { None, Create, Rename, Chmod, Delete };
 
-  FileManager &_file_manager;
+  FileManager &_fmg;
   file_manager_config_t _cfg;
-  theme_t _theme;
-  ScreenInteractive _screen = ScreenInteractive::Fullscreen();
+  theme_t _thm;
+  ScreenInteractive _scr = ScreenInteractive::Fullscreen();
 
-  Pane _pane = Pane::Files;
-  Mode _mode = Mode::Normal;
-  Prompt _prompt_kind = Prompt::None;
+  Pane _pne = Pane::Files;
+  Mode _mod = Mode::Normal;
+  Prompt _knd = Prompt::None;
 
-  int _cursor{};
-  int _sym_cursor{};
-  int _anchor{};
+  size_t _cur{};
+  size_t _sym{};
+  size_t _anc{};
 
-  vector<int> _pending;
-  vector<string> _clipboard;
-  bool _clipboard_move = false;
-  string _prompt_buf;
-  string _message;
-  bool _message_is_error = false;
+  vector<size_t> _pnd;
+  vector<string> _clp;
+  bool _cut = false;
+  string _buf;
+  string _msg;
+  bool _err = false;
 
-  set<string> _marks;
-  int _perm_bits{}, _perm_row{}, _perm_col{};
-  bool _show_help = false;
+  set<string> _mrk;
+  size_t _bit{}, _row{}, _col{};
+  bool _hlp = false;
 
   /**
-   * @brief Copies or cuts the current selection to the clipboard.
+  - @brief Finds the index of the entry matching @p nam in the current listing.
+     *
+  - @param[in] nam Entry name to locate.
+  - @return Matching entry index, or entries size if not found.
+     */
+  size_t fnd_idx(const string &nam) const;
+
+  /**
+   * @brief Copies or cuts selected entries into the clipboard.
    *
-   * Stores the full path of every selected entry, clears marks and returns to
-   * Normal mode. Reports an error message if nothing is selected.
-   *
-   * @param[in] cut If true the entries are moved on paste, otherwise copied.
+   * @param[in] cut True to mark entries for moving on paste, false to copy.
    */
-  void yank(bool cut);
+  void ynk(bool cut);
 
   /**
-   * @brief Pastes the clipboard into the current directory.
-   *
-   * Each clipboard path is pasted independently. After a cut-paste only the
-   * paths that failed stay in the clipboard, so they can be retried. Clears
-   * marks and sets a status message with the number pasted, or the last
-   * error if any paste failed.
+   * @brief Pastes clipboard entries through FileManager and updates status.
    */
-  void paste();
+  void pst();
 
   /**
-   * @brief Jumps the cursor to the next existing related file.
-   *
-   * Starting after the current file in the related-file order (for example
-   * header, source, test), wraps around and selects the first related file
-   * that exists and is listed in the current directory. Sets a hint message
-   * if there is no other related file.
+   * @brief Cycles to the next related file or reports if none is available.
    */
-  void cycle_related();
+  void cyc();
 
   /**
-   * @brief Renders the clipboard summary.
+   * @brief Renders the active clipboard bar when entries are queued.
    *
-   * @return Element describing what is currently on the clipboard.
+   * @return Clipboard summary element.
    */
-  Element render_clipboard();
+  Element r_clp();
 
   /**
-   * @brief Opens the permissions dialog for the current selection.
-   *
-   * Captures the selection, loads the permission bits (masked to 0777) of the
-   * first selected entry as the starting value, resets the grid cursor and
-   * switches to Perm mode. Reports an error message if nothing is selected.
+   * @brief Opens the permission editor modal for the current selection.
    */
-  void begin_perm();
+  void b_prm();
 
   /**
-   * @brief Handles a key press while the permissions dialog is open.
+   * @brief Handles key events while the permission modal is active.
    *
-   * hjkl / arrows move over the 3x3 permission grid, space toggles the bit
-   * under the cursor, digits 0-7 shift in an octal mode, ':' switches to a
-   * symbolic chmod prompt, enter applies the mode and esc / q cancels.
-   *
-   * @param[in] entry The event to handle.
-   * @return Always true, because the dialog consumes every event.
+   * @param[in] evt Input event from FTXUI.
+   * @return True when consumed.
    */
-  bool on_perm_event(Event &entry);
+  bool e_prm(Event &evt);
 
   /**
-   * @brief Renders the modal that matches the current mode.
+   * @brief Renders the active modal dialog for the current mode.
    *
-   * @return Element holding the active dialog (info, permissions, prompt or
-   *         help) to be layered over the main view.
+   * @return Active modal element.
    */
-  Element render_modal();
+  Element r_mdl();
 
   /**
-   * @brief Renders the file information dialog for the entry under the
-   *        cursor.
+   * @brief Renders metadata details for the active file entry.
    *
-   * @return The info dialog element.
+   * @return Info modal element.
    */
-  Element render_info_modal();
+  Element r_inf();
 
   /**
-   * @brief Renders the permissions dialog.
+   * @brief Renders the 3x3 permission bit grid modal.
    *
-   * Shows the user / group / other read, write and execute bits as a grid,
-   * with the grid cursor and the current octal mode.
-   *
-   * @return The permissions dialog element.
+   * @return Permission modal element.
    */
-  Element render_permission_modal();
+  Element r_p_m();
 
   /**
-   * @brief Renders the single-line input dialog for the active prompt.
+   * @brief Renders the text or confirmation prompt modal.
    *
-   * Displays the prompt label and the text typed so far.
-   *
-   * @return The prompt dialog element.
+   * @return Prompt modal element.
    */
-  Element render_prompt_modal();
+  Element r_prm();
 
   /**
-   * @brief Renders the key binding help dialog.
+   * @brief Renders the keybind help modal overlay.
    *
-   * @return The help dialog element.
+   * @return Help modal element.
    */
-  Element render_help_modal();
+  Element r_hlp();
 
   /**
-   * @brief Top-level event handler.
+   * @brief Dispatches top-level UI events across modals, navigation, and files.
    *
-   * Routes the event to the help overlay or to the handler of the active
-   * modal mode when one is open. Otherwise clears the status message, tries
-   * the navigation keys, and then the file-pane commands when the Files pane
-   * is focused.
-   *
-   * @param[in] entry The event to handle.
-   * @return True if the event was consumed.
+   * @param[in] evt Input event from FTXUI.
+   * @return True when consumed.
    */
-  bool on_event(Event entry);
+  bool on_evt(Event evt);
 
   /**
-   * @brief Handles a key press while the info dialog is open.
+   * @brief Handles key events while the info modal is displayed.
    *
-   * j / k browse to the next or previous entry, and i / esc / q close the
-   * dialog.
-   *
-   * @param[in] entry The event to handle.
-   * @return Always true, because the dialog consumes every event.
+   * @param[in] evt Input event from FTXUI.
+   * @return True when consumed.
    */
-  bool on_info_event(Event &entry);
+  bool e_inf(Event &evt);
 
   /**
-   * @brief Handles a key press while the help overlay is open.
+   * @brief Handles key events while the help modal is displayed.
    *
-   * ? / esc / q close the overlay. Every other key is ignored.
-   *
-   * @param[in] entry The event to handle.
-   * @return Always true, because the overlay consumes every event.
+   * @param[in] evt Input event from FTXUI.
+   * @return True when consumed.
    */
-  bool on_help_event(Event &entry);
+  bool e_hlp(Event &evt);
 
   /**
-   * @brief Handles keys that work in both panes.
+   * @brief Handles shared navigation and mode keys across panes.
    *
-   * Covers cursor movement, quit, help, pane switching, escape, opening the
-   * entry under the cursor, going to the parent directory and cycling related
-   * files.
-   *
-   * @param[in] entry The event to handle.
-   * @return True if the event was consumed.
+   * @param[in] evt Input event from FTXUI.
+   * @return True when consumed.
    */
-  bool on_navigation_event(Event &entry);
+  bool e_nav(Event &evt);
 
   /**
-   * @brief Handles cursor movement keys.
+   * @brief Handles cursor movement keys in the active pane.
    *
-   * j / k and the down / up arrows move by one, g jumps to the first item
-   * and G to the last.
-   *
-   * @param[in] entry The event to handle.
-   * @return True if the event was a cursor movement key.
+   * @param[in] evt Input event from FTXUI.
+   * @return True when a cursor key was handled.
    */
-  bool on_cursor_event(Event &entry);
+  bool e_cur(Event &evt);
 
   /**
-   * @brief Handles the escape key.
-   *
-   * Leaves Visual mode if active. In the Files pane it clears the marks, and
-   * also clears the clipboard when no marks were set. In the Symbols pane it
-   * returns focus to the Files pane.
+   * @brief Clears visual mode, marks/clipboard, or returns from Symbols pane.
    */
-  void on_escape();
+  void on_esc();
 
   /**
-   * @brief Handles commands that only apply to the Files pane.
+   * @brief Handles file-pane actions including create, rename, delete, and
+   * paste.
    *
-   * Covers info, mark (space), visual mode, copy, cut, paste, delete, create,
-   * rename, permissions and related-file creation.
-   *
-   * @param[in] entry The event to handle.
-   * @return True if the event was consumed.
+   * @param[in] evt Input event from FTXUI.
+   * @return True when consumed.
    */
-  bool on_file_event(Event &entry);
+  bool e_fil(Event &evt);
 
   /**
-   * @brief Handles a key press while a prompt is open.
+   * @brief Handles key events while a prompt modal is open.
    *
-   * esc cancels. The delete prompt confirms on y / Y and cancels on any other
-   * key. Other prompts edit a text buffer (characters append, backspace
-   * erases) and submit on enter.
-   *
-   * @param[in] entry The event to handle.
-   * @return Always true, because the prompt consumes every event.
+   * @param[in] evt Input event from FTXUI.
+   * @return True when consumed.
    */
-  bool on_prompt_event(Event &entry);
+  bool e_p_m(Event &evt);
 
   /**
-   * @brief Moves the cursor of the focused pane by a relative amount.
+   * @brief Moves the active pane cursor by a signed step count.
    *
-   * The result is clamped to the valid range. Moving in the Files pane also
-   * resets the symbol cursor.
-   *
-   * @param[in] delta Number of rows to move, negative to move up.
+   * @param[in] dlt Signed offset applied to the current cursor.
    */
-  void move_cursor(int delta);
+  void m_cur(int dlt);
 
   /**
-   * @brief Moves the cursor of the focused pane to an absolute position.
+   * @brief Moves the active pane cursor to a target index or end when negative.
    *
-   * @param[in] entry_index Target index, clamped to the valid range. A
-   *            negative value selects the last item.
+   * @param[in] idx Target index or negative sentinel for the last item.
    */
-  void goto_index(int entry_index);
+  void g_idx(int idx);
 
   /**
-   * @brief Opens the item under the cursor.
-   *
-   * In the Symbols pane, opens the symbol in the editor. In the Files pane,
-   * ".." goes to the parent, a directory is entered, and for a regular file
-   * the editor command is shown as a status message.
+   * @brief Enters a directory or opens the active file in the configured
+   * editor.
    */
-  void activate();
+  void act();
 
   /**
-   * @brief Opens the selected symbol in the editor.
-   *
-   * Temporarily restores the terminal, launches the configured editor at the
-   * symbol's line, and reports success or the file manager's error as a
-   * status message.
+   * @brief Opens the selected symbol's file and line in the configured editor.
    */
-  void open_symbol();
+  void o_sym();
 
   /**
-   * @brief Goes to the parent directory.
-   *
-   * On success, places the cursor on the directory just left, clears marks,
-   * returns to Normal mode and focuses the Files pane. On failure shows the
-   * file manager's error.
+   * @brief Navigates to the parent directory via FileManager::go_parent.
    */
   void go_up();
 
   /**
-   * @brief Switches focus between the Files and Symbols panes.
-   *
-   * Moving to the Symbols pane only works when the entry under the cursor is
-   * a file that has symbols, otherwise a hint message is shown.
+   * @brief Toggles focus between Files and Symbols panes when symbols exist.
    */
-  void toggle_pane();
+  void t_pne();
 
   /**
-   * @brief Starts or ends Visual mode.
-   *
-   * Starting records the current cursor as the anchor of the range. Has no
-   * effect outside the Files pane.
+   * @brief Toggles Visual selection mode in the Files pane.
    */
-  void toggle_visual();
+  void t_vis();
 
   /**
-   * @brief Computes the entries that commands should act on.
+   * @brief Collects selected entry indices or falls back to the current cursor.
    *
-   * Returns every entry that is marked or inside the visual range, in
-   * ascending order. If there are none, falls back to the entry under the
-   * cursor, unless it is "..".
-   *
-   * @return Indices into the entry list of the current directory.
+   * @return Vector of selected entry indices in _fmg.get_entries().
    */
-  vector<int> selection() const;
+  vector<size_t> sel() const;
 
   /**
-   * @brief Checks whether an entry is part of the selection.
+   * @brief Checks whether entry index @p idx is selected or pending.
    *
-   * While a prompt or the permissions dialog is open, membership is decided
-   * by the pending targets. Otherwise an entry is selected if it is marked or
-   * within the visual range. ".." is never selected.
-   *
-   * @param[in] entry_index Index into the entry list of the current
-   *            directory.
-   * @return True if the entry is selected.
+   * @param[in] idx Entry index in _fmg.get_entries().
+   * @return True if selected.
    */
-  bool in_selection(int entry_index) const;
+  bool i_sel(size_t idx) const;
 
   /**
-   * @brief Opens a prompt for the given action.
+   * @brief Prepares and opens a prompt modal for the specified action.
    *
-   * Create needs no selection. Every other kind needs a non-empty selection,
-   * and Rename needs exactly one entry. Rename pre-fills the current name and
-   * a single-target Chmod pre-fills the current octal mode. Otherwise shows an
-   * error message and does nothing.
-   *
-   * @param[in] kind The action the prompt is for.
+   * @param[in] p_k Prompt action kind.
    */
-  void begin_prompt(Prompt kind);
+  void b_prm(Prompt p_k);
 
   /**
-   * @brief Runs the action of the active prompt and closes it.
-   *
-   * Dispatches to the matching submit method and clears marks after a
-   * successful action, except for create and chmod. Then clamps the cursor
-   * and shows the status text on success or the file manager's error on
-   * failure.
+   * @brief Submits the active prompt action to FileManager and updates status.
    */
-  void submit_prompt();
+  void s_prm();
 
   /**
-   * @brief Creates a file, or a directory if the name ends with '/'.
+   * @brief Creates a file or directory from user input.
    *
-   * On success the cursor moves to the new entry.
-   *
-   * @param[in] input Name typed by the user.
-   * @param[out] status Message describing the result on success.
+   * @param[in] inp Requested entry name.
+   * @param[out] sts Status message on success.
    * @return True on success.
    */
-  bool submit_create(const string &input, string &status);
+  bool s_crt(const string &inp, string &sts);
 
   /**
-   * @brief Renames an entry.
+   * @brief Renames the entry at @p idx to @p inp.
    *
-   * On success the cursor follows the renamed entry.
-   *
-   * @param[in] index Index of the entry to rename.
-   * @param[in] input New name.
-   * @param[out] status Message describing the result on success.
+   * @param[in] idx Target entry index.
+   * @param[in] inp New entry name.
+   * @param[out] sts Status message on success.
    * @return True on success.
    */
-  bool submit_rename(int index, const string &input, string &status);
+  bool s_rnm(size_t idx, const string &inp, string &sts);
 
   /**
-   * @brief Changes permissions on one or more entries.
+   * @brief Applies parsed permission bits to all entries in @p idc.
    *
-   * Stops at the first entry that fails.
-   *
-   * @param[in] indices Indices of the entries to change.
-   * @param[in] input Mode, either octal (644) or symbolic (u+x,g-w).
-   * @param[out] status Message describing the result on success.
-   * @return True if every entry was changed.
+   * @param[in] idc Target entry indices.
+   * @param[in] inp Octal or symbolic mode string.
+   * @param[out] sts Status message on success.
+   * @return True on success.
    */
-  bool submit_chmod(const vector<int> &indices, const string &input,
-                    string &status);
+  bool s_chm(const vector<size_t> &idc, const string &inp, string &sts);
 
   /**
-   * @brief Deletes one or more entries.
+   * @brief Removes entries in @p idc from highest index to lowest.
    *
-   * Entries are removed from the highest index to the lowest so the remaining
-   * indices stay valid. Stops at the first entry that fails.
-   *
-   * @param[in] indices Indices of the entries to delete.
-   * @param[out] status Message describing the result on success.
-   * @return True if every entry was deleted.
+   * @param[in] idc Target entry indices.
+   * @param[out] sts Status message on success.
+   * @return True on success.
    */
-  bool submit_delete(vector<int> indices, string &status);
+  bool s_del(vector<size_t> idc, string &sts);
 
   /**
-   * @brief Closes the active prompt or dialog without applying it.
-   *
-   * Returns to Normal mode and clears the prompt kind, the input buffer and
-   * the pending targets. Also used to dismiss the permissions dialog.
+   * @brief Resets modal state back to Normal mode.
    */
-  void cancel_prompt();
+  void c_prm();
 
   /**
-   * @brief Builds the label shown in front of the prompt input.
+   * @brief Builds the prompt label for the active prompt kind.
    *
-   * The label names the target (the entry name for one item, otherwise the
-   * item count) where relevant.
-   *
-   * @return The label text, or an empty string if no prompt is active.
+   * @return Prompt label string.
    */
-  string prompt_label() const;
+  string p_lbl() const;
 
   /**
-   * @brief Sets the status bar message.
+   * @brief Sets the status line message and error styling flag.
    *
-   * @param[in] msg Text to show.
-   * @param[in] error If true the message is styled as an error.
+   * @param[in] msg Message text.
+   * @param[in] err True to color as an error.
    */
-  void set_message(const string &msg, bool error = false);
+  void s_msg(const string &msg, bool err = false);
 
   /**
-   * @brief Keeps the Files pane cursor within the entry list.
-   *
-   * Call after the entries change. Resets the cursor to zero if the list is
-   * empty.
+   * @brief Clamps _cur within the bounds of _fmg.get_entries().
    */
-  void clamp_cursor();
+  void c_cur();
 
   /**
-   * @brief Renders the whole screen.
+   * @brief Renders the full screen layout.
    *
-   * Combines the Files pane, the right-hand pane and the status bar, and
-   * layers the active modal on top when there is one.
-   *
-   * @return The root element.
+   * @return Root FTXUI element.
    */
-  Element render();
+  Element r_all();
 
   /**
-   * @brief Renders the Files pane.
+   * @brief Renders the Files pane list.
    *
-   * Lists the entries of the current directory, highlighting the cursor, the
-   * marks and the visual range.
-   *
-   * @return The Files pane element.
+   * @return Files pane element.
    */
-  Element render_files();
+  Element r_fil();
 
   /**
-   * @brief Renders the right-hand pane.
+   * @brief Renders the right pane (directory details or file symbols).
    *
-   * Shows the symbols of the file under the cursor, or file details and
-   * related files otherwise.
-   *
-   * @return The right-hand pane element.
+   * @return Right pane element.
    */
-  Element render_right();
+  Element r_rgt();
 
   /**
-   * @brief Renders the Symbols pane.
+   * @brief Renders the Symbols pane view.
    *
-   * Lists the symbols of the file under the cursor, colored by kind and
-   * indented by nesting depth.
-   *
-   * @return The Symbols pane element.
+   * @return Symbols pane element.
    */
-  Element render_symbols();
+  Element r_sym();
 
   /**
-   * @brief Renders the metadata block of a file entry.
+   * @brief Renders metadata rows for @p ent.
    *
-   * @param[in] entry Entry to describe.
-   * @return Element with details such as permissions, owner, size and
-   *         modification time.
+   * @param[in] ent File entry to inspect.
+   * @return Metadata element.
    */
-  Element render_meta(const file_entry_t &entry);
+  Element r_met(const file_entry_t &ent);
 
   /**
-   * @brief Renders the related files of the entry under the cursor.
+   * @brief Renders related-file status for the active entry.
    *
-   * @return Element listing each related file and whether it exists.
+   * @return Related files bar element.
    */
-  Element render_related();
+  Element r_rel();
 
   /**
-   * @brief Renders the status bar.
+   * @brief Renders the bottom mode, counter, message, and key hint bar.
    *
-   * Shows the current mode and the latest status or error message.
-   *
-   * @return The status bar element.
+   * @return Status bar element.
    */
-  Element render_status();
+  Element r_sts();
 
   /**
-   * @brief Wraps content in a titled, bordered pane.
+   * @brief Wraps @p bdy in a bordered window with focus color.
    *
-   * The border uses the accent color when focused and the comment color
-   * otherwise.
-   *
-   * @param[in] title Title shown in the border.
-   * @param[in] body Pane content.
-   * @param[in] focused Whether this pane has focus.
-   * @return The framed pane element.
+   * @param[in] ttl Title element.
+   * @param[in] bdy Body element.
+   * @param[in] fcs True when focused.
+   * @return Bordered pane element.
    */
-  Element pane(Element title, Element body, bool focused);
+  Element pne(Element ttl, Element bdy, bool fcs);
 
   /**
-   * @brief Maps a symbol kind to its display color.
-   *
-   * class is pink, struct orange, method cyan, func green and test yellow.
-   * Any other kind uses the foreground color.
-   *
-   * @param[in] kind Symbol kind as stored in symbol_t::kind.
-   * @return The color for that kind.
-   */
-  Color kind_color(const string &kind) const;
+  - @brief Returns the theme color for a symbol kind.
+     *
+  - @param[in] knd Symbol kind enum value.
+  - @return Mapped theme color.
+     */
+  Color k_clr(sym_kind_t knd) const;
 };
 
 /**
- * @brief Converts a packed 24-bit RGB value into an FTXUI color.
+ * @brief Converts a 24-bit RGB hex integer into an FTXUI RGB Color.
  *
- * @param[in] hex Color in 0xRRGGBB form.
- * @return The corresponding true-color value.
+ * @param[in] hex Packed RGB value (0xRRGGBB).
+ * @return FTXUI Color instance.
  */
 Color extract_color(uint32_t hex);

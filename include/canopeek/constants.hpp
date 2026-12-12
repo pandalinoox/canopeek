@@ -3,23 +3,68 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace canopeek_detail {
-inline constexpr size_t k_buffer_capacity = 16;
-inline constexpr size_t k_bytes_per_unit = 1024;
-inline constexpr int k_minimum_modal_width = 48;
-inline constexpr int k_permission_mask = 0777;
-inline constexpr int k_executable_permission_mask = 0111;
-inline constexpr int k_zero = 0;
-inline constexpr int k_one = 1;
-inline constexpr int k_two = 2;
-inline constexpr int k_three = 3;
-inline constexpr int k_five = 5;
-inline constexpr int k_seven = 7;
-inline constexpr int k_eight = 8;
-inline constexpr int k_ten = 10;
-inline constexpr int k_help_key_width = 12;
-inline constexpr int k_help_column_width = 37;
-} // namespace canopeek_detail
+namespace CanopeekConstants {
+/* General numbers & buffers */
+inline constexpr size_t k_buf_cap = 16U;
+inline constexpr size_t k_unit_div = 1024U;
+inline constexpr size_t k_zero = 0U;
+inline constexpr size_t k_one = 1U;
+inline constexpr size_t k_two = 2U;
+inline constexpr size_t k_three = 3U;
+inline constexpr size_t k_four = 4U;
+inline constexpr size_t k_five = 5U;
+inline constexpr size_t k_six = 6U;
+inline constexpr size_t k_seven = 7U;
+inline constexpr size_t k_eight = 8U;
+inline constexpr size_t k_ten = 10U;
+inline constexpr size_t k_oct_bas = 8U;
+inline constexpr int k_ok_ext = 0;
+
+/* UI layout & grid bounds */
+inline constexpr size_t k_max_bit = 8U;
+inline constexpr size_t k_max_row = 2U;
+inline constexpr size_t k_max_col = 2U;
+inline constexpr size_t k_oct_shf = 3U;
+inline constexpr int k_min_wdt = 48;
+inline constexpr int k_hlp_key = 12;
+inline constexpr int k_hlp_col = 37;
+
+/* Subprocess, pipes & ctags I/O */
+inline constexpr size_t k_pip_cnt = 2U;
+inline constexpr size_t k_rd_end = 0U;
+inline constexpr size_t k_wr_end = 1U;
+inline constexpr size_t k_arg_max = 6U;
+inline constexpr size_t k_rdb_sz = 512U;
+inline constexpr int k_err_fd = -1;
+
+/* Permission / chmod constants */
+inline constexpr unsigned int k_prm_msk = 0777U;
+inline constexpr unsigned int k_exe_msk = 0111U;
+inline constexpr unsigned int k_oct_msk = 0777U;
+inline constexpr unsigned int k_chmod_oct_shf = 3U;
+inline constexpr unsigned int k_oct_dig = 7U;
+inline constexpr size_t k_prm_cnt = 9U;
+inline constexpr size_t k_rwx_len = 3U;
+inline constexpr char k_oct_min = '0';
+inline constexpr char k_oct_max = '7';
+inline constexpr unsigned int k_usr_r = 0400U;
+inline constexpr unsigned int k_usr_w = 0200U;
+inline constexpr unsigned int k_usr_x = 0100U;
+inline constexpr unsigned int k_grp_r = 0040U;
+inline constexpr unsigned int k_grp_w = 0020U;
+inline constexpr unsigned int k_grp_x = 0010U;
+inline constexpr unsigned int k_oth_r = 0004U;
+inline constexpr unsigned int k_oth_w = 0002U;
+inline constexpr unsigned int k_oth_x = 0001U;
+
+inline constexpr unsigned int k_bits[k_prm_cnt] = {
+    k_usr_r, k_usr_w, k_usr_x, k_grp_r, k_grp_w,
+    k_grp_x, k_oth_r, k_oth_w, k_oth_x,
+};
+
+inline constexpr char k_rwx[k_rwx_len] = {'r', 'w', 'x'};
+
+} // namespace CanopeekConstants
 
 namespace ColorConstants {
 constexpr uint32_t RED_SHIFT = 16;
@@ -44,18 +89,10 @@ constexpr uint32_t RED = 0xFF5555;
 constexpr uint32_t YELLOW = 0xF1FA8C;
 } // namespace DraculaColors
 
-/**
- * @brief One line of the help dialog.
- *
- * A row is either a key binding or a section heading. For a key binding,
- * @c keys holds the key labels (for example "j/k ↓/↑") and @c action
- * describes what they do. For a section heading, @c keys holds the heading
- * text and @c action is @c nullptr.
- */
-struct HelpRow {
+typedef struct HelpRow {
   const char *keys;
   const char *action;
-};
+} HelpRow;
 
 constexpr HelpRow kNavigationHelp[] = {
     {"Navigate", nullptr},
@@ -84,7 +121,7 @@ constexpr HelpRow kFileHelp[] = {
     {"y / m", "copy / cut"},
     {"p", "paste"},
     {"d", "delete"},
-    {"n", "new file or dir/"},
+    {"a", "new file or dir/"},
     {"r", "rename"},
     {"P", "permissions"},
     {"i", "file info"},

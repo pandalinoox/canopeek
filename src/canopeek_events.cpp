@@ -1,386 +1,356 @@
 #include "canopeek/canopeek.hpp"
 #include "canopeek/constants.hpp"
 
-using namespace canopeek_detail;
+#include <algorithm>
 
-bool Canopeek::on_event(Event entry) {
-  if (_show_help) {
-    return on_help_event(entry);
+using namespace CanopeekConstants;
+
+bool Canopeek::on_evt(Event evt) {
+  if (_hlp) {
+    return e_hlp(evt);
   }
-  if (_mode == Mode::Prompt) {
-    return on_prompt_event(entry);
+  if (_mod == Mode::Prompt) {
+    return e_p_m(evt);
   }
-  if (_mode == Mode::Perm) {
-    return on_perm_event(entry);
+  if (_mod == Mode::Perm) {
+    return e_prm(evt);
   }
-  if (_mode == Mode::Info) {
-    return on_info_event(entry);
+  if (_mod == Mode::Info) {
+    return e_inf(evt);
   }
 
-  _message.clear();
-  _message_is_error = false;
+  _msg.clear();
+  _err = false;
 
-  if (on_navigation_event(entry)) {
+  if (e_nav(evt)) {
     return true;
   }
-
-  if (_pane != Pane::Files) {
+  if (_pne != Pane::Files) {
     return false;
   }
-
-  return on_file_event(entry);
+  return e_fil(evt);
 }
 
-bool Canopeek::on_info_event(Event &entry) {
-  if (entry == Event::Escape || entry == Event::Character('i') ||
-      entry == Event::Character('q')) {
-    _mode = Mode::Normal;
-  } else if (entry == Event::Character('j') || entry == Event::ArrowDown) {
-    move_cursor(k_one);
-  } else if (entry == Event::Character('k') || entry == Event::ArrowUp) {
-    move_cursor(-k_one);
+bool Canopeek::e_inf(Event &evt) {
+  if (evt == Event::Escape || evt == Event::Character('i') ||
+      evt == Event::Character('q')) {
+    _mod = Mode::Normal;
+  } else if (evt == Event::Character('j') || evt == Event::ArrowDown) {
+    m_cur(static_cast<int>(k_one));
+  } else if (evt == Event::Character('k') || evt == Event::ArrowUp) {
+    m_cur(-static_cast<int>(k_one));
   }
-
   return true;
 }
 
-bool Canopeek::on_help_event(Event &entry) {
-  if (entry == Event::Escape || entry == Event::Character('?') ||
-      entry == Event::Character('q')) {
-    _show_help = false;
+bool Canopeek::e_hlp(Event &evt) {
+  if (evt == Event::Escape || evt == Event::Character('?') ||
+      evt == Event::Character('q')) {
+    _hlp = false;
   }
-
   return true;
 }
 
-bool Canopeek::on_cursor_event(Event &entry) {
-  if (entry == Event::Character('j') || entry == Event::ArrowDown) {
-    move_cursor(k_one);
-  } else if (entry == Event::Character('k') || entry == Event::ArrowUp) {
-    move_cursor(-k_one);
-  } else if (entry == Event::Character('g')) {
-    goto_index(k_zero);
-  } else if (entry == Event::Character('G')) {
-    goto_index(-k_one);
+bool Canopeek::e_cur(Event &evt) {
+  if (evt == Event::Character('j') || evt == Event::ArrowDown) {
+    m_cur(static_cast<int>(k_one));
+  } else if (evt == Event::Character('k') || evt == Event::ArrowUp) {
+    m_cur(-static_cast<int>(k_one));
+  } else if (evt == Event::Character('g')) {
+    g_idx(static_cast<int>(k_zero));
+  } else if (evt == Event::Character('G')) {
+    g_idx(-static_cast<int>(k_one));
   } else {
     return false;
   }
-
   return true;
 }
 
-void Canopeek::on_escape() {
-  if (_mode == Mode::Visual) {
-    _mode = Mode::Normal;
-  } else if (_pane == Pane::Files) {
-    if (_marks.empty()) {
-      _clipboard.clear();
+void Canopeek::on_esc() {
+  if (_mod == Mode::Visual) {
+    _mod = Mode::Normal;
+  } else if (_pne == Pane::Files) {
+    if (_mrk.empty()) {
+      _clp.clear();
     }
-    _marks.clear();
+    _mrk.clear();
   } else {
-    _pane = Pane::Files;
+    _pne = Pane::Files;
   }
 }
 
-bool Canopeek::on_navigation_event(Event &entry) {
-  if (on_cursor_event(entry)) {
+bool Canopeek::e_nav(Event &evt) {
+  if (e_cur(evt)) {
     return true;
   }
-
-  if (entry == Event::Character('q')) {
-    _screen.ExitLoopClosure()();
-  } else if (entry == Event::Character('?')) {
-    _show_help = true;
-  } else if (entry == Event::Tab || entry == Event::Character(']')) {
-    toggle_pane();
-  } else if (entry == Event::Escape) {
-    on_escape();
-  } else if (entry == Event::Character('l') || entry == Event::Return ||
-             entry == Event::ArrowRight) {
-    activate();
-  } else if (entry == Event::Character('h') || entry == Event::Backspace ||
-             entry == Event::ArrowLeft) {
-    if (_pane == Pane::Files) {
+  if (evt == Event::Character('q')) {
+    _scr.ExitLoopClosure()();
+  } else if (evt == Event::Character('?')) {
+    _hlp = true;
+  } else if (evt == Event::Tab || evt == Event::Character(']')) {
+    t_pne();
+  } else if (evt == Event::Escape) {
+    on_esc();
+  } else if (evt == Event::Character('l') || evt == Event::Return ||
+             evt == Event::ArrowRight) {
+    act();
+  } else if (evt == Event::Character('h') || evt == Event::Backspace ||
+             evt == Event::ArrowLeft) {
+    if (_pne == Pane::Files) {
       go_up();
     } else {
-      _pane = Pane::Files;
+      _pne = Pane::Files;
     }
-  } else if (entry == Event::Character('t')) {
-    cycle_related();
+  } else if (evt == Event::Character('t')) {
+    cyc();
   } else {
     return false;
   }
-
   return true;
 }
 
-bool Canopeek::on_file_event(Event &entry) {
-  if (entry == Event::Character('i')) {
-    if (!_file_manager.entries().empty()) {
-      _mode = Mode::Info;
+bool Canopeek::e_fil(Event &evt) {
+  const auto &lst = _fmg.get_entries();
+  if (evt == Event::Character('i')) {
+    if (!lst.empty()) {
+      _mod = Mode::Info;
     }
     return true;
   }
-
-  if (entry == Event::Character(' ')) {
-    if (_mode == Mode::Visual) {
-      for (int index : selection()) {
-        _marks.insert(_file_manager.entries()[static_cast<size_t>(index)].name);
+  if (evt == Event::Character(' ')) {
+    if (_mod == Mode::Visual) {
+      for (size_t idx : sel()) {
+        _mrk.insert(lst[idx].name);
       }
-      _mode = Mode::Normal;
+      _mod = Mode::Normal;
       return true;
     }
-
-    if (_file_manager.entries().empty()) {
+    if (lst.empty() || _cur >= lst.size()) {
       return true;
     }
-
-    const string &name =
-        _file_manager.entries()[static_cast<size_t>(_cursor)].name;
-
-    if (name != ".." && (_marks.erase(name) == static_cast<size_t>(k_zero))) {
-      _marks.insert(name);
+    const string &nam = lst[_cur].name;
+    if (nam != ".." && _mrk.erase(nam) == k_zero) {
+      _mrk.insert(nam);
     }
-
-    move_cursor(k_one);
+    m_cur(static_cast<int>(k_one));
     return true;
   }
-
-  if (entry == Event::Character('v')) {
-    toggle_visual();
+  if (evt == Event::Character('v')) {
+    t_vis();
     return true;
   }
-  if (entry == Event::Character('y')) {
-    yank(false);
+  if (evt == Event::Character('y')) {
+    ynk(false);
     return true;
   }
-  if (entry == Event::Character('m')) {
-    yank(true);
+  if (evt == Event::Character('m')) {
+    ynk(true);
     return true;
   }
-  if (entry == Event::Character('d')) {
-    begin_prompt(Prompt::Delete);
+  if (evt == Event::Character('d')) {
+    b_prm(Prompt::Delete);
     return true;
   }
-  if (entry == Event::Character('n')) {
-    begin_prompt(Prompt::Create);
+  if (evt == Event::Character('a')) {
+    b_prm(Prompt::Create);
     return true;
   }
-  if (entry == Event::Character('r')) {
-    begin_prompt(Prompt::Rename);
+  if (evt == Event::Character('r')) {
+    b_prm(Prompt::Rename);
     return true;
   }
-  if (entry == Event::Character('P')) {
-    begin_perm();
+  if (evt == Event::Character('P')) {
+    b_prm();
     return true;
   }
-  if (entry == Event::Character('p')) {
-    paste();
+  if (evt == Event::Character('p')) {
+    pst();
     return true;
   }
-  if (entry != Event::Character('T')) {
+  if (evt != Event::Character('T')) {
     return false;
   }
-
-  const int count = _file_manager.create_related_files(_cursor);
-  set_message(count > k_zero
-                  ? "created " + to_string(count) + " related file(s)"
-                  : _file_manager.last_error(),
-              count <= k_zero);
+  size_t cnt = _fmg.create_related_files(_cur);
+  string sts = cnt > k_zero ? "created " + to_string(cnt) + " related file(s)"
+                            : _fmg.last_error();
+  s_msg(sts, cnt <= k_zero);
   return true;
 }
 
-void Canopeek::begin_prompt(Prompt prompt_kind) {
-  vector<int> selected_indices;
-
-  if (prompt_kind != Prompt::Create) {
-    selected_indices = selection();
-
-    if (selected_indices.empty()) {
-      set_message("nothing selected", true);
+void Canopeek::b_prm(Prompt p_k) {
+  vector<size_t> idc;
+  if (p_k != Prompt::Create) {
+    idc = sel();
+    if (idc.empty()) {
+      s_msg("nothing selected", true);
       return;
     }
-
-    if (prompt_kind == Prompt::Rename && selected_indices.size() != k_one) {
-      set_message("rename works on one file at a time", true);
+    if (p_k == Prompt::Rename && idc.size() != k_one) {
+      s_msg("rename works on one file at a time", true);
       return;
     }
   }
-
-  _pending = selected_indices;
-  _prompt_buf.clear();
-
-  if (prompt_kind == Prompt::Rename) {
-    _prompt_buf =
-        _file_manager.entries()[static_cast<size_t>(selected_indices.front())]
-            .name;
+  _pnd = std::move(idc);
+  _buf.clear();
+  const auto &lst = _fmg.get_entries();
+  if (p_k == Prompt::Rename && _pnd.front() < lst.size()) {
+    _buf = lst[_pnd.front()].name;
   }
-
-  if (prompt_kind == Prompt::Chmod && selected_indices.size() == k_one) {
-    _prompt_buf = mode_octal(
-        _file_manager.entries()[static_cast<size_t>(selected_indices.front())]
-            .mode);
+  if (p_k == Prompt::Chmod && _pnd.size() == k_one &&
+      _pnd.front() < lst.size()) {
+    _buf = ChModHandler::mode_octal(static_cast<int>(lst[_pnd.front()].mode));
   }
-
-  _prompt_kind = prompt_kind;
-  _mode = Mode::Prompt;
+  _knd = p_k;
+  _mod = Mode::Prompt;
 }
 
-void Canopeek::cancel_prompt() {
-  _mode = Mode::Normal;
-  _prompt_kind = Prompt::None;
-  _prompt_buf.clear();
-  _pending.clear();
+void Canopeek::c_prm() {
+  _mod = Mode::Normal;
+  _knd = Prompt::None;
+  _buf.clear();
+  _pnd.clear();
 }
 
-string Canopeek::prompt_label() const {
-  string target_name =
-      _pending.size() == k_one && !_file_manager.entries().empty() &&
-              static_cast<size_t>(_pending.front()) <
-                  _file_manager.entries().size()
-          ? _file_manager.entries()[static_cast<size_t>(_pending.front())].name
-          : to_string(_pending.size()) + " items";
+string Canopeek::p_lbl() const {
+  const auto &lst = _fmg.get_entries();
+  string tgt = _pnd.size() == k_one && !lst.empty() && _pnd.front() < lst.size()
+                   ? lst[_pnd.front()].name
+                   : to_string(_pnd.size()) + " items";
 
-  switch (_prompt_kind) {
+  switch (_knd) {
   case Prompt::Create:
     return "new (end with / for folder): ";
   case Prompt::Rename:
     return "rename to: ";
   case Prompt::Chmod:
-    return "chmod " + target_name + " (644 | u+x,g-w): ";
+    return "chmod " + tgt + " (644 | u+x,g-w): ";
   case Prompt::Delete:
-    return "delete " + target_name + "? (y/n) ";
+    return "delete " + tgt + "? (y/n) ";
   default:
     return "";
   }
 }
 
-bool Canopeek::on_prompt_event(Event &entry) {
-  if (entry == Event::Escape) {
-    cancel_prompt();
+bool Canopeek::e_p_m(Event &evt) {
+  if (evt == Event::Escape) {
+    c_prm();
     return true;
   }
-
-  if (_prompt_kind == Prompt::Delete) {
-    if (entry == Event::Character('y') || entry == Event::Character('Y')) {
-      submit_prompt();
-    } else if (entry.is_character() || entry == Event::Return) {
-      cancel_prompt();
+  if (_knd == Prompt::Delete) {
+    if (evt == Event::Character('y') || evt == Event::Character('Y')) {
+      s_prm();
+    } else if (evt.is_character() || evt == Event::Return) {
+      c_prm();
     }
     return true;
   }
-
-  if (entry == Event::Return) {
-    submit_prompt();
+  if (evt == Event::Return) {
+    s_prm();
     return true;
   }
-
-  if (entry == Event::Backspace) {
-    if (!_prompt_buf.empty()) {
-      _prompt_buf.pop_back();
+  if (evt == Event::Backspace) {
+    if (!_buf.empty()) {
+      _buf.pop_back();
     }
     return true;
   }
-
-  if (entry.is_character()) {
-    _prompt_buf += entry.character();
+  if (evt.is_character()) {
+    _buf += evt.character();
     return true;
   }
-
   return true;
 }
 
-void Canopeek::submit_prompt() {
-  const Prompt kind = _prompt_kind;
-  const string input = _prompt_buf;
-  vector<int> indices = _pending;
+void Canopeek::s_prm() {
+  Prompt p_k = _knd;
+  string inp = _buf;
+  vector<size_t> idc = _pnd;
+  c_prm();
 
-  cancel_prompt();
+  bool okc = true;
+  string sts;
 
-  bool success = true;
-  string status;
-
-  switch (kind) {
+  switch (p_k) {
   case Prompt::Create:
-    success = submit_create(input, status);
+    okc = s_crt(inp, sts);
     break;
   case Prompt::Rename:
-    success = submit_rename(indices.front(), input, status);
+    okc = s_rnm(idc.front(), inp, sts);
     break;
   case Prompt::Chmod:
-    success = submit_chmod(indices, input, status);
+    okc = s_chm(idc, inp, sts);
     break;
   case Prompt::Delete:
-    success = submit_delete(indices, status);
+    okc = s_del(idc, sts);
     break;
   default:
     return;
   }
 
-  if (success && kind != Prompt::Chmod && kind != Prompt::Create) {
-    _marks.clear();
+  if (okc && p_k != Prompt::Chmod && p_k != Prompt::Create) {
+    _mrk.clear();
   }
-
-  clamp_cursor();
-  _sym_cursor = k_zero;
-  set_message(success ? status : _file_manager.last_error(), !success);
+  c_cur();
+  _sym = k_zero;
+  s_msg(okc ? sts : _fmg.last_error(), !okc);
 }
 
-bool Canopeek::submit_create(const string &input, string &status) {
-  if (!_file_manager.create(input)) {
+bool Canopeek::s_crt(const string &inp, string &sts) {
+  if (!_fmg.create_entry(inp)) {
     return false;
   }
-
-  string name = input;
-
-  while (!name.empty() && (name.back() == '/' || name.back() == ' ')) {
-    name.pop_back();
+  string nam = inp;
+  while (!nam.empty() && (nam.back() == '/' || nam.back() == ' ')) {
+    nam.pop_back();
   }
-
-  const int index = _file_manager.index_of(name);
-  if (index >= k_zero) {
-    _cursor = index;
+  size_t pos = fnd_idx(nam);
+  if (pos < _fmg.get_entries().size()) {
+    _cur = pos;
   }
-
-  status = "created " + input;
+  sts = "created " + inp;
   return true;
 }
 
-bool Canopeek::submit_rename(int index, const string &input, string &status) {
-  if (!_file_manager.rename(index, input)) {
+bool Canopeek::s_rnm(size_t idx, const string &inp, string &sts) {
+  if (!_fmg.rename_entry(idx, inp)) {
     return false;
   }
-
-  const int new_index = _file_manager.index_of(input);
-  if (new_index >= k_zero) {
-    _cursor = new_index;
+  size_t pos = fnd_idx(inp);
+  if (pos < _fmg.get_entries().size()) {
+    _cur = pos;
   }
-
-  status = "renamed -> " + input;
+  sts = "renamed -> " + inp;
   return true;
 }
 
-bool Canopeek::submit_chmod(const vector<int> &indices, const string &input,
-                            string &status) {
-  for (int index : indices) {
-    if (!_file_manager.chmod(index, input)) {
+bool Canopeek::s_chm(const vector<size_t> &idc, const string &inp,
+                     string &sts) {
+  unsigned int raw = k_zero;
+  for (char chr : inp) {
+    if (chr < k_oct_min || chr > k_oct_max) {
+      raw = static_cast<unsigned int>(
+          fs::perms::owner_read | fs::perms::owner_write |
+          fs::perms::group_read | fs::perms::others_read);
+      break;
+    }
+    raw = (raw * static_cast<unsigned int>(k_oct_bas)) +
+          static_cast<unsigned int>(chr - k_oct_min);
+  }
+  fs::perms prm = static_cast<fs::perms>(raw & k_prm_msk);
+  if (!_fmg.change_modification(idc, prm)) {
+    return false;
+  }
+  sts = "chmod " + inp + " on " + to_string(idc.size());
+  return true;
+}
+
+bool Canopeek::s_del(vector<size_t> idc, string &sts) {
+  std::sort(idc.rbegin(), idc.rend());
+  for (size_t idx : idc) {
+    if (!_fmg.remove_entry(idx)) {
       return false;
     }
   }
-
-  status = "chmod " + input + " on " + to_string(indices.size());
-  return true;
-}
-
-bool Canopeek::submit_delete(vector<int> indices, string &status) {
-  std::sort(indices.rbegin(), indices.rend());
-
-  for (int index : indices) {
-    if (!_file_manager.remove(index)) {
-      return false;
-    }
-  }
-
-  status = "deleted " + to_string(indices.size());
+  sts = "deleted " + to_string(idc.size());
   return true;
 }

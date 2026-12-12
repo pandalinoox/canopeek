@@ -2,8 +2,11 @@
 #include "canopeek/file_manager.hpp"
 
 int main() {
-  FileManager file_manager("~/code/myproj/src");
-  Canopeek app(file_manager);
+  file_manager_config_t cfg;
+  cfg.editor = "vim";
+  cfg.tests_prefix = "test_";
+  FileManager fmg(cfg);
+  Canopeek app(fmg, cfg);
   app.run();
   return 0;
 }
