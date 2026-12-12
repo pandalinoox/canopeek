@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(canopeek
-    VERSION 0.1.0
+    VERSION 1.0.0
     LANGUAGES CXX
 )
 
 option(CANOPEEK_BUILD_TESTS "Build the Criterion test suite" ON)
+option(CANOPEEK_STATIC "Link the cpk binary statically (release builds)" OFF)
 
 include(FetchContent)
 include(GNUInstallDirs)
@@ -15,6 +16,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+find_program(CTAGS_EXECUTABLE ctags)
+if(NOT CTAGS_EXECUTABLE)
+    message(STATUS "ctags not found: symbol outline requires universal-ctags at runtime")
+endif()
+
 FetchContent_Declare(ftxui
     GIT_REPOSITORY https://github.com/ArthurSonzogni/FTXUI
     GIT_TAG v7.0.3
@@ -23,12 +29,25 @@ FetchContent_Declare(ftxui
 )
 FetchContent_MakeAvailable(ftxui)
 
+FetchContent_Declare(
+    tomlplusplus
+    GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
+    GIT_TAG v3.5.1
+    GIT_SHALLOW TRUE
+    SYSTEM
+)
+FetchContent_MakeAvailable(tomlplusplus)
+
 file(GLOB CANOPEEK_LIBRARY_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/*.cpp)
 list(FILTER CANOPEEK_LIBRARY_SOURCES EXCLUDE REGEX "/main\\.cpp$")
 
 add_executable(canopeek
     src/main.cpp
     ${CANOPEEK_LIBRARY_SOURCES}
+)
+
+set_target_properties(canopeek PROPERTIES
+    OUTPUT_NAME cpk
 )
 
 target_compile_options(canopeek
@@ -55,7 +74,12 @@ target_link_libraries(canopeek
         ftxui::screen
         ftxui::dom
         ftxui::component
+        tomlplusplus::tomlplusplus
 )
+
+if(CANOPEEK_STATIC)
+    target_link_options(canopeek PRIVATE -static)
+endif()
 
 install(TARGETS canopeek RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
@@ -73,6 +97,15 @@ if(CANOPEEK_BUILD_TESTS)
             ${CANOPEEK_LIBRARY_SOURCES}
         )
 
+        target_compile_options(canopeek_tests
+            PRIVATE
+                -Wall
+                -Wextra
+                -Wpedantic
+                -Wshadow
+                -Wconversion
+        )
+
         target_include_directories(canopeek_tests
             PRIVATE
                 ${PROJECT_SOURCE_DIR}/include
@@ -83,6 +116,7 @@ if(CANOPEEK_BUILD_TESTS)
                 ftxui::screen
                 ftxui::dom
                 ftxui::component
+                tomlplusplus::tomlplusplus
                 PkgConfig::CRITERION
         )
 
