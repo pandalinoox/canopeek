@@ -258,6 +258,11 @@ vector<symbol_t> FileManager::get_symbols(size_t entries_idx) {
 
   int status = k_ok_ext;
   waitpid(pid, &status, k_ok_ext);
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != k_ok_ext) {
+    on_operation_fail(
+        "Failed to run ctags (ensure universal-ctags is installed).");
+    return {};
+  }
 
   vector<symbol_t> out;
   istringstream sstream(raw);

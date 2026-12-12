@@ -1,4 +1,27 @@
-#!/bin/bash
-cmake --build build-debug -- -j"$(nproc)" &&
-ctest --test-dir build-debug --output-on-failure &&
-./build-debug/canopeek
+#!/usr/bin/env bash
+set -euo pipefail
+
+profile="${1:-debug}"
+
+case "$profile" in
+  debug|Debug)
+    build_dir="build-debug"
+    build_type="Debug"
+    ;;
+  release|Release)
+    build_dir="build-release"
+    build_type="Release"
+    ;;
+  *)
+    echo "Usage: $0 [debug|release]" >&2
+    exit 1
+    ;;
+esac
+
+if [ ! -f "$build_dir/CMakeCache.txt" ]; then
+  cmake -S . -B "$build_dir" -DCMAKE_BUILD_TYPE="$build_type"
+fi
+
+cmake --build "$build_dir" -- -j"$(nproc)"
+ctest --test-dir "$build_dir" --output-on-failure
+exec "./$build_dir/cpk"

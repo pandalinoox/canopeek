@@ -218,7 +218,11 @@ Element Canopeek::r_met(const file_entry_t &ent) {
 Element Canopeek::r_sym() {
   auto syms = _fmg.get_symbols(_cur);
   if (syms.empty()) {
-    return vbox({text("No symbols available") | color(_thm.comment)}) | flex;
+    string empty_msg = "No symbols available";
+    if (_fmg.last_error().find("ctags") != string::npos) {
+      empty_msg = _fmg.last_error();
+    }
+    return vbox({text(empty_msg) | color(_thm.comment)}) | flex;
   }
 
   constexpr size_t k_min_gap = 1U;
