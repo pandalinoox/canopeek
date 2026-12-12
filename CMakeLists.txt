@@ -27,8 +27,9 @@ FetchContent_Declare(
     tomlplusplus
     GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
     GIT_TAG        v3.5.1
+    GIT_SHALLOW    TRUE
+    SYSTEM
 )
-
 FetchContent_MakeAvailable(tomlplusplus)
 
 file(GLOB CANOPEEK_LIBRARY_SOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/src/*.cpp)
@@ -64,8 +65,6 @@ target_link_libraries(canopeek
         ftxui::dom
         ftxui::component
         tomlplusplus::tomlplusplus
-        PkgConfig::CRITERION
-
 )
 
 install(TARGETS canopeek RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -84,6 +83,15 @@ if(CANOPEEK_BUILD_TESTS)
             ${CANOPEEK_LIBRARY_SOURCES}
         )
 
+        target_compile_options(canopeek_tests
+            PRIVATE
+                -Wall
+                -Wextra
+                -Wpedantic
+                -Wshadow
+                -Wconversion
+        )
+
         target_include_directories(canopeek_tests
             PRIVATE
                 ${PROJECT_SOURCE_DIR}/include
@@ -94,6 +102,7 @@ if(CANOPEEK_BUILD_TESTS)
                 ftxui::screen
                 ftxui::dom
                 ftxui::component
+                tomlplusplus::tomlplusplus
                 PkgConfig::CRITERION
         )
 
